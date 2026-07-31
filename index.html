@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OCR 工具箱</title>
+<style>
+  :root {
+    --bg: #f5f5f5; --card-bg: #fff; --text: #333; --sub: #666;
+    --border: #e0e0e0; --accent: #4f46e5; --accent-hover: #4338ca;
+    --danger: #ef4444; --success: #22c55e; --radius: 12px;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+         background: var(--bg); color: var(--text); min-height: 100vh; }
+
+  .container { max-width: 900px; margin: 0 auto; padding: 24px 16px; }
+
+  header { text-align: center; margin-bottom: 32px; }
+  header h1 { font-size: 28px; margin-bottom: 4px; }
+  header p  { color: var(--sub); font-size: 14px; }
+
+  /* 上传区域 */
+  .upload-zone {
+    background: var(--card-bg); border: 2px dashed var(--border);
+    border-radius: var(--radius); padding: 48px 24px; text-align: center;
+    cursor: pointer; transition: border-color .2s, background .2s;
+    margin-bottom: 20px;
+  }
+  .upload-zone:hover, .upload-zone.drag-over {
+    border-color: var(--accent); background: #f0eeff;
+  }
+  .upload-zone .icon { font-size: 48px; margin-bottom: 12px; }
+  .upload-zone .hint { font-size: 15px; color: var(--sub); }
+  .upload-zone .hint strong { color: var(--accent); cursor: pointer; }
+  .upload-zone .formats { font-size: 12px; color: #999; margin-top: 8px; }
+  #fileInput { display: none; }
+
+  /* 模式选择 */
+  .mode-bar {
+    display: flex; gap: 8px; margin-bottom: 20px;
+    flex-wrap: wrap; align-items: center;
+  }
+  .mode-bar label { font-size: 14px; color: var(--sub); }
+  .mode-btn {
+    padding: 6px 16px; border: 1px solid var(--border); border-radius: 20px;
+    background: var(--card-bg); cursor: pointer; font-size: 13px;
+    transition: all .2s; color: var(--text);
+  }
+  .mode-btn.active {
+    background: var(--accent); color: #fff; border-color: var(--accent);
+  }
+
+  /* 进度条 */
+  .progress-panel { display: none; margin-bottom: 20px; }
+  .progress-panel.show { display: block; }
+  .progress-bar-wrap {
+    background: #eee; border-radius: 10px; height: 8px;
+    margin: 8px 0; overflow: hidden;
+  }
+  .progress-bar-fill {
+    height: 100%; background: var(--accent); border-radius: 10px;
+    width: 0%; transition: width .3s;
+  }
+  .progress-text { font-size: 13px; color: var(--sub); }
+  .progress-error { color: var(--danger); font-size: 13px; margin-top: 4px; }
+
+  /* 结果区域 */
+  .result-panel { display: none; }
+  .result-panel.show { display: block; }
+
+  .result-header {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 12px; flex-wrap: wrap; gap: 8px;
+  }
+  .result-header .meta { font-size: 13px; color: var(--sub); }
+  .btn {
+    padding: 8px 18px; border: none; border-radius: 8px;
+    background: var(--accent); color: #fff; cursor: pointer;
+    font-size: 13px; transition: background .2s;
+  }
+  .btn:hover { background: var(--accent-hover); }
+  .btn-outline {
+    background: transparent; color: var(--accent);
+    border: 1px solid var(--accent);
+  }
+  .btn-outline:hover { background: #f0eeff; }
+
+  .result-box {
+    background: var(--card-bg); border-radius: var(--radius);
+    padding: 24px; border: 1px solid var(--border);
+    max-height: 70vh; overflow-y: auto; line-height: 1.7;
+    font-size: 14px;
+  }
+  .result-box h1 { font-size: 22px; margin: 16px 0 8px; border-bottom: 1px solid var(--border); padding-bottom: 4px; }
+  .result-box h2 { font-size: 18px; margin: 14px 0 6px; }
+  .result-box h3 { font-size: 15px; margin: 10px 0 4px; }
+  .result-box table { border-collapse: collapse; width: 100%; margin: 8px 0; }
+  .result-box td, .result-box th { border: 1px solid var(--border); padding: 6px 10px; font-size: 13px; }
+  .result-box ul, .result-box ol { padding-left: 20px; }
+  .result-box li { margin: 2px 0; }
+  .result-box hr { border: none; border-top: 1px solid var(--border); margin: 16px 0; }
+  .result-box code { background: #f0f0f0; padding: 1px 4px; border-radius: 3px; font-size: 13px; }
+  .result-box pre { background: #f0f0f0; padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 13px; margin: 8px 0; }
+  .result-box p { margin: 4px 0; }
+  .result-box blockquote { border-left: 3px solid var(--accent); padding-left: 12px; color: var(--sub); margin: 8px 0; }
+
+  .footer { text-align: center; margin-top: 40px; font-size: 12px; color: #bbb; }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <header>
+    <h1>📄 OCR 工具箱</h1>
+    <p>上传 PDF / 图片，一键提取文字</p>
+  </header>
+
+  <!-- 上传 -->
+  <div class="upload-zone" id="dropZone">
+    <div class="icon">📤</div>
+    <p class="hint">拖拽文件到此处，或 <strong id="browseLink">点击选择文件</strong></p>
+    <p class="formats">支持 PDF / PNG / JPG / WEBP / BMP / TIFF</p>
+  </div>
+  <input type="file" id="fileInput" accept=".pdf,.png,.jpg,.jpeg,.webp,.bmp,.tiff,.tif">
+
+  <!-- 模式 -->
+  <div class="mode-bar">
+    <label>预处理模式：</label>
+    <button class="mode-btn active" data-mode="auto">🤖 自动判断</button>
+    <button class="mode-btn" data-mode="default">🔧 强制增强</button>
+    <button class="mode-btn" data-mode="raw">🎨 保留原图</button>
+  </div>
+
+  <!-- 进度 -->
+  <div class="progress-panel" id="progressPanel">
+    <div class="progress-text" id="progressText">准备中...</div>
+    <div class="progress-bar-wrap"><div class="progress-bar-fill" id="progressBar"></div></div>
+    <div class="progress-error" id="progressError"></div>
+  </div>
+
+  <!-- 结果 -->
+  <div class="result-panel" id="resultPanel">
+    <div class="result-header">
+      <span class="meta" id="resultMeta"></span>
+      <div style="display:flex;gap:8px">
+        <button class="btn-outline" onclick="copyResult()">📋 复制</button>
+        <button class="btn" onclick="downloadResult()">⬇ 下载 .md</button>
+      </div>
+    </div>
+    <div class="result-box" id="resultBox"></div>
+  </div>
+
+  <div class="footer">Powered by Qwen2-VL-7B on Apple Silicon</div>
+</div>
+
+<script>
+let currentMode = 'auto';
+let lastFilename = '';
+let lastMarkdown = '';
+
+// ---- 模式按钮 ----
+document.querySelectorAll('.mode-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentMode = btn.dataset.mode;
+  });
+});
+
+// ---- 上传 ----
+const dropZone = document.getElementById('dropZone');
+const fileInput = document.getElementById('fileInput');
+
+dropZone.addEventListener('click', () => fileInput.click());
+document.getElementById('browseLink').addEventListener('click', (e) => {
+  e.stopPropagation(); fileInput.click();
+});
+dropZone.addEventListener('dragover', (e) => {
+  e.preventDefault(); dropZone.classList.add('drag-over');
+});
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+dropZone.addEventListener('drop', (e) => {
+  e.preventDefault(); dropZone.classList.remove('drag-over');
+  if (e.dataTransfer.files.length > 0) handleFile(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener('change', () => {
+  if (fileInput.files.length > 0) handleFile(fileInput.files[0]);
+});
+
+// ---- 处理文件 ----
+function handleFile(file) {
+  const ext = file.name.split('.').pop().toLowerCase();
+  const allowed = ['pdf','png','jpg','jpeg','webp','bmp','tiff','tif'];
+  if (!allowed.includes(ext)) {
+    showError(`不支持的格式 .${ext}`);
+    return;
+  }
+
+  // 显示进度
+  document.getElementById('resultPanel').classList.remove('show');
+  document.getElementById('progressError').textContent = '';
+  document.getElementById('progressPanel').classList.add('show');
+  document.getElementById('progressBar').style.width = '0%';
+  document.getElementById('progressText').textContent = '正在上传...';
+
+  const formData = new FormData();
+  formData.append('file', file);
+
+  fetch(`/api/ocr?mode=${currentMode}`, {
+    method: 'POST',
+    body: formData,
+  }).then(async (resp) => {
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop(); // 保留不完整的最后一行
+
+      for (const line of lines) {
+        if (!line.startsWith('data: ')) continue;
+        try {
+          const data = JSON.parse(line.slice(6));
+          handleSSE(data);
+        } catch (e) { /* 忽略解析错误 */ }
+      }
+    }
+  }).catch(err => {
+    showError(`网络错误: ${err.message}`);
+  });
+}
+
+// ---- 处理 SSE 事件 ----
+function handleSSE(data) {
+  if (data.error) {
+    showError(data.error);
+    return;
+  }
+
+  switch (data.status) {
+    case 'ready':
+      document.getElementById('progressText').textContent = data.message;
+      break;
+    case 'ocr':
+    case 'page_done':
+      const pct = Math.round((data.page / data.total) * 100);
+      document.getElementById('progressBar').style.width = pct + '%';
+      document.getElementById('progressText').textContent = data.message;
+      break;
+    case 'complete':
+      // 完成
+      document.getElementById('progressPanel').classList.remove('show');
+      lastFilename = data.filename;
+      lastMarkdown = data.markdown;
+      document.getElementById('resultMeta').textContent =
+        `${data.filename} · ${data.pages} 页 · ${currentMode === 'auto' ? '自动判断' : currentMode === 'raw' ? '保留原图' : '强制增强'}`;
+      document.getElementById('resultBox').innerHTML = renderMarkdown(data.markdown);
+      document.getElementById('resultPanel').classList.add('show');
+      break;
+  }
+}
+
+// ---- 简易 Markdown 渲染 ----
+function renderMarkdown(md) {
+  let html = md
+    .replace(/```(\w*)\n([\s\S]*?)```/g, '<pre><code>$2</code></pre>')
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/^### (.+)$/gm, '<h3>$1</h3>')
+    .replace(/^## (.+)$/gm, '<h2>$1</h2>')
+    .replace(/^# (.+)$/gm, '<h1>$1</h1>')
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/^---$/gm, '<hr>')
+    .replace(/^- (.+)$/gm, '<li>$1</li>')
+    .replace(/^(\|.+\|)$/gm, (match) => {
+      if (match.includes('---')) return '';
+      const cells = match.split('|').filter(c => c.trim()).map(c => `<td>${c.trim()}</td>`).join('');
+      return `<tr>${cells}</tr>`;
+    })
+    .replace(/\n\n/g, '</p><p>')
+    .replace(/\n/g, '<br>');
+
+  html = html.replace(/(<tr>.+?<\/tr>)+/g, '<table>$&</table>');
+  html = html.replace(/(<li>.+?<\/li>)+/g, '<ul>$&</ul>');
+
+  return '<p>' + html + '</p>';
+}
+
+// ---- 复制 / 下载 ----
+async function copyResult() {
+  await navigator.clipboard.writeText(lastMarkdown);
+  alert('已复制到剪贴板');
+}
+function downloadResult() {
+  const name = lastFilename.replace(/\.[^.]+$/, '') + '_解析.md';
+  const blob = new Blob([lastMarkdown], { type: 'text/markdown' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+// ---- 错误提示 ----
+function showError(msg) {
+  document.getElementById('progressError').textContent = '❌ ' + msg;
+}
+</script>
+
+</body>
+</html>
